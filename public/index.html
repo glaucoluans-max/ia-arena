@@ -196,6 +196,13 @@
 
   <footer>IA ARENA · Projeto em desenvolvimento</footer>
 
-  <script src="app.js"></script>
+  <script src="app.js"></script><script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js")
+      .catch(error => console.error(error));
+  });
+}
+  </script>
 </body>
 </html>
