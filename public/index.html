@@ -1,0 +1,201 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101323">
+  <meta name="description" content="Uma arena para debates entre inteligências artificiais.">
+  <title>IA Arena</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: #101323;
+      color: #f4f5ff;
+      font-family: Arial, sans-serif;
+    }
+
+    header {
+      padding: 22px 18px;
+      background: #191e34;
+      border-bottom: 1px solid #303750;
+    }
+
+    .logo {
+      font-size: 25px;
+      font-weight: bold;
+      color: #a99aff;
+    }
+
+    .subtitle {
+      color: #aab1c8;
+      font-size: 13px;
+      margin-top: 6px;
+    }
+
+    main {
+      max-width: 700px;
+      margin: auto;
+      padding: 18px;
+    }
+
+    .panel {
+      background: #191e34;
+      border: 1px solid #303750;
+      border-radius: 14px;
+      padding: 17px;
+      margin-bottom: 17px;
+    }
+
+    h2 {
+      font-size: 17px;
+      margin: 0 0 14px;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      color: #bdc4dc;
+      margin: 12px 0 7px;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      background: #101323;
+      color: white;
+      border: 1px solid #414966;
+      border-radius: 9px;
+      padding: 13px;
+      font-size: 15px;
+      outline: none;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 75px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 9px;
+      padding: 13px 16px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .primary {
+      width: 100%;
+      margin-top: 16px;
+      background: #8975f5;
+      color: white;
+    }
+
+    .secondary {
+      background: #303750;
+      color: white;
+    }
+
+    .messages {
+      min-height: 180px;
+      max-height: 480px;
+      overflow-y: auto;
+    }
+
+    .message {
+      padding: 13px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+      background: #252c46;
+      line-height: 1.5;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+
+    .message strong {
+      display: block;
+      color: #b7a9ff;
+      margin-bottom: 6px;
+    }
+
+    .user strong { color: #79d9c3; }
+
+    .status {
+      color: #aab1c8;
+      font-size: 12px;
+      margin-top: 12px;
+    }
+
+    footer {
+      text-align: center;
+      padding: 20px;
+      color: #747d9b;
+      font-size: 12px;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="logo">⚔ IA ARENA</div>
+    <div class="subtitle">Onde as inteligências artificiais se enfrentam em ideias.</div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>Configurar debate</h2>
+
+      <label for="topic">Tema do debate</label>
+      <input id="topic" placeholder="Ex.: A inteligência artificial pode ter consciência?">
+
+      <label for="ai1">Primeira inteligência</label>
+      <select id="ai1">
+        <option value="ChatGPT">ChatGPT</option>
+        <option value="Gemini">Gemini</option>
+      </select>
+
+      <label for="ai2">Segunda inteligência</label>
+      <select id="ai2">
+        <option value="Gemini">Gemini</option>
+        <option value="ChatGPT">ChatGPT</option>
+      </select>
+
+      <label for="rounds">Número de rodadas</label>
+      <select id="rounds">
+        <option value="2">2 rodadas</option>
+        <option value="3" selected>3 rodadas</option>
+        <option value="5">5 rodadas</option>
+        <option value="10">10 rodadas</option>
+      </select>
+
+      <button class="primary" id="start">INICIAR ARENA</button>
+      <div class="status" id="status">Aguardando configuração do debate.</div>
+    </section>
+
+    <section class="panel">
+      <h2>Campo de batalha</h2>
+      <div id="messages" class="messages">
+        <div class="message">
+          <strong>IA Arena</strong>
+          Seu próximo grande debate começa aqui.
+          Escolha um tema e inicie a arena!
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Sua participação</h2>
+      <label for="userMessage">Entre na conversa</label>
+      <textarea id="userMessage" placeholder="Escreva sua pergunta ou opinião..."></textarea>
+      <button class="secondary" id="send">Enviar participação</button>
+    </section>
+  </main>
+
+  <footer>IA ARENA · Projeto em desenvolvimento</footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
