@@ -1,187 +1,150 @@
 
-const topicInput = document.getElementById("topic");
-const ai1Input = document.getElementById("ai1");
-const ai2Input = document.getElementById("ai2");
-const roundsInput = document.getElementById("rounds");
-const messages = document.getElementById("messages");
-const statusText = document.getElementById("status");
-const userMessage = document.getElementById("userMessage");
-const startButton = document.getElementById("start");
-const sendButton = document.getElementById("send");
+const express = require("express");
+const path = require("path");
 
-let currentRound = 0;
-let totalRounds = 0;
-let debateTopic = "";
-let debateActive = false;
-let waitingNext = false;
-let loading = false;
-let history = [];
+const app = express();
+const PORT = process.env.PORT || 3000;
 
-function addMessage(name, content, type = "") {
-  const message = document.createElement("div");
-  message.className = "message " + type;
+app.use(express.json({ limit: "1mb" }));
+app.use(express.static(path.join(__dirname, "public")));
 
-  const title = document.createElement("strong");
-  title.textContent = name;
+app.get("/api/status", (req, res) => {
+  res.json({
+    app: "IA Arena",
+    status: "online",
+    openai: Boolean(process.env.OPENAI_API_KEY),
+    gemini: Boolean(process.env.GEMINI_API_KEY)
+  });
+});
 
-  const text = document.createElement("div");
-  text.textContent = content;
-
-  message.appendChild(title);
-  message.appendChild(text);
-  messages.appendChild(message);
-
-  messages.scrollTop = messages.scrollHeight;
-}
-
-async function runRound() {
-  if (!debateActive || loading) return;
-
-  loading = true;
-  waitingNext = false;
-  currentRound++;
-
-  startButton.disabled = true;
-  startButton.textContent = "Aguarde...";
-
-  addMessage("RODADA " + currentRound, "Consultando as duas inteligências...");
-  statusText.textContent = "As inteligências estão debatendo.";
+app.post("/api/debate", async (req, res) => {
+  console.log("========== NOVO DEBATE ==========");
 
   try {
-    const response = await fetch("/api/debate", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        topic: debateTopic,
-        previousMessages: history
-      })
-    });
+    const { topic, previousMessages = [] } = req.body;
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.details || data.error || "Erro na API.");
-    }
-
-    const results = data.results || {};
-    const chatgptText = results.chatgpt;
-    const geminiText = results.gemini;
-
-    if (!chatgptText || !geminiText) {
-      throw new Error("Não chegaram respostas das duas inteligências.");
-    }
-
-    const responses = [
-      { name: "ChatGPT", text: chatgptText },
-      { name: "Gemini", text: geminiText }
-    ];
-
-    if (ai1Input.value.toLowerCase().includes("gemini")) {
-      responses.reverse();
-    }
-
-    for (const item of responses) {
-      addMessage(item.name, item.text);
-      history.push({
-        speaker: item.name,
-        text: item.text
+    if (!topic || typeof topic !== "string") {
+      return res.status(400).json({
+        error: "Informe um tema para o debate."
       });
     }
 
-    if (currentRound >= totalRounds) {
-      debateActive = false;
-      waitingNext = false;
-      statusText.textContent = "Debate finalizado!";
-      startButton.textContent = "Novo debate";
-    } else {
-      waitingNext = true;
-      statusText.textContent =
-        "Rodada concluída. Você pode participar ou avançar.";
-      startButton.textContent = "Próxima rodada";
+    const history = Array.isArray(previousMessages)
+      ? previousMessages.slice(-10)
+      : [];
+
+    const prompt = [
+      "Você participa de um debate entre inteligências artificiais.",
+      "Responda em português.",
+      "Tema: " + topic,
+      "Apresente argumentos fundamentados e considere criticamente as opiniões anteriores.",
+      "Histórico:",
+      ...history.map(m => `${m.speaker}: ${m.text}`)
+    ].join("\n");
+
+    const results = {};
+
+    console.log("Tema recebido:", topic);
+
+    if (process.env.OPENAI_API_KEY) {
+      console.log("Consultando OpenAI...");
+
+      const response = await fetch(
+        "https://api.openai.com/v1/responses",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`
+          },
+          body: JSON.stringify({
+            model: process.env.OPENAI_MODEL || "gpt-5.5",
+            input: prompt
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error("OpenAI: " + JSON.stringify(data));
+      }
+
+      results.chatgpt =
+        data.output_text ||
+        data.output?.flatMap(item => item.content || [])
+          .find(item => item.type === "output_text")?.text ||
+        "";
+
+      if (!results.chatgpt) {
+        throw new Error("OpenAI retornou resposta vazia.");
+      }
+
+      console.log("OpenAI respondeu com sucesso.");
     }
 
+    if (process.env.GEMINI_API_KEY) {
+      console.log("Consultando Gemini...");
+
+      const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": process.env.GEMINI_API_KEY
+          },
+          body: JSON.stringify({
+            contents: [{
+              parts: [{ text: prompt }]
+            }]
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error("Gemini: " + JSON.stringify(data));
+      }
+
+      results.gemini =
+        data.candidates?.[0]?.content?.parts
+          ?.map(part => part.text || "")
+          .join("\n") || "";
+
+      if (!results.gemini) {
+        throw new Error("Gemini retornou resposta vazia.");
+      }
+
+      console.log("Gemini respondeu com sucesso.");
+    }
+
+    if (!results.chatgpt || !results.gemini) {
+      throw new Error("Uma ou ambas as inteligências não responderam.");
+    }
+
+    console.log("Enviando respostas ao aplicativo.");
+
+    res.json({
+      topic,
+      results
+    });
+
+    console.log("Debate concluído com sucesso.");
+
   } catch (error) {
-    currentRound--;
-    waitingNext = true;
-    statusText.textContent = "Erro: " + error.message;
-    addMessage("ERRO", error.message);
-    startButton.textContent = "Tentar novamente";
-  } finally {
-    loading = false;
-    startButton.disabled = false;
+    console.error("ERRO NO DEBATE:", error.message);
+
+    res.status(500).json({
+      error: "Falha no debate.",
+      details: error.message
+    });
   }
-}
+});
 
-function startDebate() {
-  if (loading) return;
-
-  if (debateActive && waitingNext) {
-    runRound();
-    return;
-  }
-
-  const topic = topicInput.value.trim();
-  const rounds = Number(roundsInput.value);
-
-  if (!topic) {
-    alert("Digite um tema!");
-    return;
-  }
-
-  if (ai1Input.value === ai2Input.value) {
-    alert("Escolha duas inteligências diferentes!");
-    return;
-  }
-
-  if (!Number.isInteger(rounds) || rounds < 1) {
-    alert("Escolha pelo menos uma rodada.");
-    return;
-  }
-
-  debateTopic = topic;
-  totalRounds = rounds;
-  currentRound = 0;
-  history = [];
-  debateActive = true;
-  waitingNext = false;
-
-  messages.innerHTML = "";
-
-  addMessage("IA ARENA", "Tema: " + debateTopic);
-  addMessage("IA ARENA", "ChatGPT versus Gemini");
-
-  runRound();
-}
-
-function sendUserMessage() {
-  const content = userMessage.value.trim();
-
-  if (!content) {
-    alert("Escreva sua participação primeiro.");
-    return;
-  }
-
-  if (!debateActive) {
-    alert("Inicie um debate primeiro.");
-    return;
-  }
-
-  addMessage("VOCÊ", content, "user");
-
-  history.push({
-    speaker: "Você",
-    text: content
-  });
-
-  userMessage.value = "";
-
-  statusText.textContent =
-    "Sua participação será considerada na próxima rodada.";
-}
-
-startButton.addEventListener("click", startDebate);
-sendButton.addEventListener("click", sendUserMessage);
-
-console.log("IA Arena carregada!");
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`IA Arena rodando na porta ${PORT}`);
+});
