@@ -1,0 +1,12 @@
+
+{
+  "name": "IA Arena",
+  "short_name": "IA Arena",
+  "description": "Arena de debates entre inteligências artificiais",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101323",
+  "theme_color": "#101323"
+}
