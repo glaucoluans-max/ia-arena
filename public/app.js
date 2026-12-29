@@ -1,119 +1,179 @@
+const express = require("express");
+const path = require("path");
 
-const topicInput = document.getElementById("topic");
-const ai1Input = document.getElementById("ai1");
-const ai2Input = document.getElementById("ai2");
-const roundsInput = document.getElementById("rounds");
-const messages = document.getElementById("messages");
-const statusText = document.getElementById("status");
-const userMessage = document.getElementById("userMessage");
+const app = express();
+const PORT = process.env.PORT || 3000;
 
-let currentRound = 0;
-let totalRounds = 0;
-let debateTopic = "";
-let debateActive = false;
+app.use(express.json({ limit: "1mb" }));
+app.use(express.static(path.join(__dirname, "public")));
 
-function addMessage(name, content, type = "") {
-  const message = document.createElement("div");
-  message.className = "message " + type;
+app.get("/api/status", (req, res) => {
+  res.json({
+    openai: Boolean(process.env.OPENAI_API_KEY),
+    gemini: Boolean(process.env.GEMINI_API_KEY),
+    status: "online"
+  });
+});
 
-  const title = document.createElement("strong");
-  title.textContent = name;
-
-  const text = document.createElement("div");
-  text.textContent = content;
-
-  message.appendChild(title);
-  message.appendChild(text);
-  messages.appendChild(message);
-
-  messages.scrollTop = messages.scrollHeight;
+function getProvider(name) {
+  return String(name || "").toLowerCase().includes("gemini")
+    ? "gemini"
+    : "openai";
 }
 
-function startDebate() {
-  const topic = topicInput.value.trim();
-  const ai1 = ai1Input.value;
-  const ai2 = ai2Input.value;
+async function askOpenAI(prompt) {
+  const key = process.env.OPENAI_API_KEY;
+  const model = process.env.OPENAI_MODEL || "gpt-6-luna";
 
-  if (!topic) {
-    alert("Digite um tema para começar o debate!");
-    return;
+  if (!key) throw new Error("Chave da OpenAI não configurada.");
+
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${key}`
+    },
+    body: JSON.stringify({
+      model,
+      instructions: "Você é um debatedor em uma arena de ideias. Responda em português. Apresente argumentos fundamentados, examine criticamente o outro lado e não concorde apenas por cortesia.",
+      input: prompt
+    })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error?.message || "Erro na API da OpenAI.");
   }
 
-  if (ai1 === ai2) {
-    alert("Escolha duas inteligências diferentes!");
-    return;
-  }
-
-  debateTopic = topic;
-  totalRounds = Number(roundsInput.value);
-  currentRound = 0;
-  debateActive = true;
-
-  messages.innerHTML = "";
-
-  addMessage("IA ARENA", "Tema: " + debateTopic);
-  addMessage("IA ARENA", ai1 + " enfrentará " + ai2 + ".");
-  addMessage("IA ARENA", "Modo demonstração: as respostas ainda não vêm das APIs reais.");
-
-  statusText.textContent = "Debate iniciado. Preparando a primeira rodada...";
-
-  nextRound();
+  return data.output_text ||
+    data.output?.flatMap(item => item.content || [])
+      .find(item => item.type === "output_text")?.text ||
+    "A OpenAI não retornou texto.";
 }
 
-function nextRound() {
-  if (!debateActive) return;
+async function askGemini(prompt) {
+  const key = process.env.GEMINI_API_KEY;
+  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
-  if (currentRound >= totalRounds) {
-    debateActive = false;
-    statusText.textContent = "Debate finalizado!";
-    addMessage("IA ARENA", "Fim das rodadas. Obrigado por acompanhar!");
-    return;
+  if (!key) throw new Error("Chave do Gemini não configurada.");
+
+  const url =
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": key
+    },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{
+          text: "Você é um debatedor em uma arena de ideias. Responda em português. Analise criticamente o argumento recebido, identifique falhas e apresente uma resposta fundamentada."
+        }]
+      },
+      contents: [{
+        role: "user",
+        parts: [{ text: prompt }]
+      }]
+    })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error?.message || "Erro na API do Gemini.");
   }
 
-  currentRound++;
-
-  const ai1 = ai1Input.value;
-  const ai2 = ai2Input.value;
-
-  addMessage("RODADA " + currentRound, "Tema em discussão: " + debateTopic);
-
-  addMessage(
-    ai1,
-    "Esta inteligência apresentará seus argumentos sobre \"" +
-    debateTopic +
-    "\". A conexão com a API será ativada na próxima etapa."
-  );
-
-  addMessage(
-    ai2,
-    "Esta inteligência terá a oportunidade de contestar e apresentar outra perspectiva sobre \"" +
-    debateTopic +
-    "\". A conexão com a API será ativada na próxima etapa."
-  );
-
-  statusText.textContent =
-    "Rodada " + currentRound + " de " + totalRounds +
-    " concluída no modo demonstração.";
+  return data.candidates?.[0]?.content?.parts
+    ?.map(part => part.text || "")
+    .join("\n") || "O Gemini não retornou texto.";
 }
 
-function sendUserMessage() {
-  const content = userMessage.value.trim();
+app.post("/api/debate", async (req, res) => {
+  try {
+    const topic = String(req.body.topic || "").trim();
 
-  if (!content) {
-    alert("Escreva sua participação primeiro.");
-    return;
+    if (!topic) {
+      return res.status(400).json({
+        error: "Informe um tema para o debate."
+      });
+    }
+
+    const history = Array.isArray(req.body.previousMessages)
+      ? req.body.previousMessages.slice(-30)
+      : [];
+
+    const historyText = history.map(message =>
+      `${String(message.speaker || "Participante")}: ${String(message.text || "")}`
+    ).join("\n\n");
+
+    const firstAI = req.body.firstAI || "ChatGPT";
+    const secondAI = req.body.secondAI || "Gemini";
+
+    const firstProvider = getProvider(firstAI);
+    const secondProvider = getProvider(secondAI);
+
+    if (firstProvider === secondProvider) {
+      return res.status(400).json({
+        error: "Escolha duas inteligências diferentes."
+      });
+    }
+
+    const firstPrompt = `
+TEMA DO DEBATE:
+${topic}
+
+HISTÓRICO ANTERIOR:
+${historyText || "Este é o início do debate."}
+
+Você é ${firstAI}.
+Apresente sua posição e argumentos sobre o tema.
+Se já houver argumentos anteriores, responda a eles.
+Seja claro, crítico e fundamentado.
+`;
+
+    const firstText = firstProvider === "openai"
+      ? await askOpenAI(firstPrompt)
+      : await askGemini(firstPrompt);
+
+    const secondPrompt = `
+TEMA DO DEBATE:
+${topic}
+
+HISTÓRICO ANTERIOR:
+${historyText || "Este é o início do debate."}
+
+ARGUMENTO APRESENTADO POR ${firstAI.toUpperCase()}:
+${firstText}
+
+Você é ${secondAI}.
+Agora é sua vez de responder.
+Conteste os argumentos, aponte falhas, apresente evidências ou defenda uma posição diferente.
+Não apenas repita o que já foi dito.
+`;
+
+    const secondText = secondProvider === "openai"
+      ? await askOpenAI(secondPrompt)
+      : await askGemini(secondPrompt);
+
+    res.json({
+      firstName: firstAI,
+      firstText,
+      secondName: secondAI,
+      secondText
+    });
+
+  } catch (error) {
+    console.error("Erro no debate:", error.message);
+
+    res.status(500).json({
+      error: error.message || "Não foi possível realizar o debate."
+    });
   }
+});
 
-  addMessage("VOCÊ", content, "user");
-
-  userMessage.value = "";
-
-  statusText.textContent =
-    "Sua participação foi registrada na arena.";
-}
-
-document.getElementById("start").addEventListener("click", startDebate);
-
-document.getElementById("send").addEventListener("click", sendUserMessage);
-
-console.log("IA Arena carregada com sucesso!");
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`IA Arena rodando na porta ${PORT}`);
+});
