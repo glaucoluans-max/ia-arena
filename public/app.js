@@ -6,11 +6,8 @@ const roundsInput = document.getElementById("rounds");
 const messages = document.getElementById("messages");
 const statusText = document.getElementById("status");
 const userMessage = document.getElementById("userMessage");
-
 const startButton = document.getElementById("start");
-const sendButton =
-  document.getElementById("send") ||
-  document.getElementById("sendButton");
+const sendButton = document.getElementById("send");
 
 let currentRound = 0;
 let totalRounds = 3;
@@ -36,15 +33,17 @@ function addMessage(speaker, text) {
 }
 
 function updateStatus(text) {
-  if (statusText) {
-    statusText.textContent = text;
-  }
+  statusText.textContent = text;
 }
 
 async function nextRound() {
   currentRound++;
 
-  updateStatus(`Rodada ${currentRound} de ${totalRounds}: as IAs estão debatendo...`);
+  updateStatus(
+    `Rodada ${currentRound} de ${totalRounds}: as IAs estão debatendo...`
+  );
+
+  console.log("Iniciando rodada:", currentRound);
 
   const response = await fetch("/api/debate", {
     method: "POST",
@@ -57,10 +56,25 @@ async function nextRound() {
     })
   });
 
-  const data = await response.json();
+  let data;
+
+  try {
+    data = await response.json();
+  } catch (error) {
+    throw new Error(
+      "O servidor não retornou uma resposta JSON válida. HTTP " +
+      response.status
+    );
+  }
+
+  console.log("RESPOSTA COMPLETA DO SERVIDOR:", data);
+  console.log("STATUS HTTP:", response.status);
 
   if (!response.ok) {
-    throw new Error(data.error || data.message || "Erro ao consultar as IAs.");
+    throw new Error(
+      "Erro do servidor: " +
+      (data.details || data.error || JSON.stringify(data))
+    );
   }
 
   const results = data.results || {};
@@ -69,18 +83,24 @@ async function nextRound() {
   const geminiText = results.gemini;
 
   if (!chatgptText || !geminiText) {
-    throw new Error("As respostas das duas IAs não chegaram.");
+    throw new Error(
+      "Retorno inesperado do servidor: " +
+      JSON.stringify(data)
+    );
   }
 
   const responses = [
-    { name: "ChatGPT", text: chatgptText },
-    { name: "Gemini", text: geminiText }
+    {
+      name: "ChatGPT",
+      text: chatgptText
+    },
+    {
+      name: "Gemini",
+      text: geminiText
+    }
   ];
 
-  if (
-    ai1Input &&
-    ai1Input.value.toLowerCase().includes("gemini")
-  ) {
+  if (ai1Input.value === "Gemini") {
     responses.reverse();
   }
 
@@ -106,6 +126,11 @@ async function startDebate() {
     return;
   }
 
+  if (ai1Input.value === ai2Input.value) {
+    updateStatus("Escolha duas inteligências diferentes.");
+    return;
+  }
+
   totalRounds = Math.max(
     1,
     Math.min(20, Number(roundsInput.value) || 3)
@@ -116,8 +141,7 @@ async function startDebate() {
   debateActive = true;
 
   messages.innerHTML = "";
-
-  if (startButton) startButton.disabled = true;
+  startButton.disabled = true;
 
   addMessage("IA Arena", `Debate iniciado: ${debateTopic}`);
 
@@ -128,13 +152,20 @@ async function startDebate() {
 
     updateStatus("Debate concluído!");
     addMessage("IA Arena", "Fim do debate.");
+
   } catch (error) {
-    console.error(error);
-    updateStatus("Erro: " + error.message);
-    addMessage("IA Arena", "Não foi possível continuar: " + error.message);
+    console.error("ERRO COMPLETO:", error);
+
+    updateStatus("Falha: " + error.message);
+
+    addMessage(
+      "Diagnóstico",
+      error.message
+    );
+
   } finally {
     debateActive = false;
-    if (startButton) startButton.disabled = false;
+    startButton.disabled = false;
   }
 }
 
@@ -144,7 +175,7 @@ function sendUserMessage() {
   if (!text) return;
 
   if (!debateActive) {
-    updateStatus("Comece um debate antes de enviar uma mensagem.");
+    updateStatus("Comece um debate antes de participar.");
     return;
   }
 
@@ -156,26 +187,17 @@ function sendUserMessage() {
   });
 
   userMessage.value = "";
-  updateStatus("Sua mensagem foi adicionada ao debate.");
+  updateStatus("Sua participação foi adicionada ao histórico.");
 }
 
-if (startButton) {
-  startButton.addEventListener("click", startDebate);
-} else {
-  console.error("Botão start não encontrado no HTML.");
-}
+startButton.addEventListener("click", startDebate);
+sendButton.addEventListener("click", sendUserMessage);
 
-if (sendButton) {
-  sendButton.addEventListener("click", sendUserMessage);
-}
-
-if (userMessage) {
-  userMessage.addEventListener("keydown", event => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      sendUserMessage();
-    }
-  });
-}
+userMessage.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    sendUserMessage();
+  }
+});
 
 updateStatus("Pronto para começar.");
